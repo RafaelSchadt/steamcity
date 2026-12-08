@@ -1,44 +1,82 @@
 import asyncio
+from functools import lru_cache
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import torch
+import torch.nn as nn
 
 import db
 import steam_client
-from map_generator import classificar_faixa
-from train_dna_model import DnaNet
+from train_dna_model import GENEROS_DNA, GENEROS_STEAM_VALIDOS
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-GAMES_TAGS_CSV = ROOT_DIR / "data" / "games_tags.csv"
-MODEL_DIR = ROOT_DIR / "data" / "dna_model"
+DATA_DIR = ROOT_DIR / "data"
+GAMES_TAGS_CSV = DATA_DIR / "games_tags.csv"
+MODEL_DIR = DATA_DIR / "dna_model"
 
-# Multiplicador de engajamento alinhado às faixas de terreno do SteamCity (1x1 a 5x5)
-MULTIPLICADOR_POR_LOTE = {
-    1: 1.00,  # < 1h (quiosques / casas compactas)
-    2: 1.15,  # 1h – 6h (sobrados / prédios residenciais)
-    3: 1.35,  # 6h – 40h (conjuntos / torres residenciais)
-    4: 1.55,  # 40h – 999h (torres centrais)
-    5: 1.80,  # 1.000h+ (marcos da cidade)
-}
-
-
-def calcular_peso_engajamento(minutos: int) -> float:
-    """Combina escala logarítmica das horas com o multiplicador da faixa de lote."""
-    horas = max(1, minutos) / 60.0
-    faixa = classificar_faixa(max(1, minutos))
-    mult = MULTIPLICADOR_POR_LOTE.get(faixa["lote"], 1.0)
-    return float(np.log1p(horas) * mult)
+FAIXAS_TEMPO = [
+    {"id": 1, "nome": "Vitrine / Sem Uso", "min_h": 0.0, "max_h": 0.5, "lote": 1},
+    {"id": 2, "nome": "Curiosidade", "min_h": 0.5, "max_h": 2.0, "lote": 1},
+    {"id": 3, "nome": "Teste Rápido", "min_h": 2.0, "max_h": 5.0, "lote": 2},
+    {"id": 4, "nome": "Experimentação", "min_h": 5.0, "max_h": 15.0, "lote": 2},
+    {"id": 5, "nome": "Sessão Sólida", "min_h": 15.0, "max_h": 40.0, "lote": 3},
+    {"id": 6, "nome": "Campanha Regular", "min_h": 40.0, "max_h": 100.0, "lote": 3},
+    {"id": 7, "nome": "Foco Moderado", "min_h": 100.0, "max_h": 250.0, "lote": 4},
+    {"id": 8, "nome": "Alta Dedicação", "min_h": 250.0, "max_h": 600.0, "lote": 4},
+    {"id": 9, "nome": "Veterano", "min_h": 600.0, "max_h": 1000.0, "lote": 5},
+    {"id": 10, "nome": "Obsessão / Main", "min_h": 1000.0, "max_h": float("inf"), "lote": 5},
+]
 
 
+def classificar_faixa(minutos: float) -> dict[str, Any]:
+    horas = max(0.0, float(minutos)) / 60.0
+    for faixa in FAIXAS_TEMPO:
+        if faixa["min_h"] <= horas < faixa["max_h"]:
+            return faixa
+    return FAIXAS_TEMPO[-1]
+
+class DnaNet(nn.Module):
+    def __init__(self, input_dim: int, output_dim: int = 8):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(input_dim, 64),
+            nn.ReLU(),
+            nn.Dropout(0.25),
+            nn.Linear(64, 32),
+            nn.ReLU(),
+            nn.Linear(32, output_dim),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.net(x)
+
+
+@lru_cache(maxsize=1)
+def carregar_modelo() -> tuple[DnaNet, dict[str, Any]]:
+    vocab = json.loads((MODEL_DIR / "vocab.json").read_text(encoding="utf-8"))
+    generos_dna = vocab.get("generos_dna", GENEROS_DNA)
+    input_dim = len(vocab.get("vocab_tags", [])) + len(vocab.get("vocab_genres", []))
+
+    modelo = DnaNet(input_dim=input_dim, output_dim=len(generos_dna))
+    state = torch.load(MODEL_DIR / "dna_net.pt", map_location="cpu", weights_only=True)
+    modelo.load_state_dict(state)
+    modelo.eval()
+    return modelo, vocab
+
+
+@lru_cache(maxsize=1)
 def carregar_tags_csv() -> dict[int, dict[str, float]]:
-    """Lê data/games_tags.csv e retorna {appid: {tag_lower: peso_log}}."""
     if not GAMES_TAGS_CSV.exists():
         return {}
     df = pd.read_csv(GAMES_TAGS_CSV)
+    if df.empty or "tag" not in df.columns:
+        return {}
+
     df = df[df["tag"].notna() & (df["tag"].astype(str).str.strip() != "")].copy()
     df["tag_norm"] = df["tag"].astype(str).str.strip().str.lower()
     df["votes"] = pd.to_numeric(df["votes"], errors="coerce").fillna(0)
@@ -52,157 +90,108 @@ def carregar_tags_csv() -> dict[int, dict[str, float]]:
     return mapa
 
 
-def carregar_modelo():
-    vocab = json.loads((MODEL_DIR / "vocab.json").read_text(encoding="utf-8"))
-    input_dim = len(vocab["vocab_tags"]) + len(vocab["vocab_genres"])
-    output_dim = len(vocab["generos_dna"])
-
-    modelo = DnaNet(input_dim=input_dim, output_dim=output_dim)
-    state_dict = torch.load(MODEL_DIR / "dna_net.pt", map_location="cpu", weights_only=True)
-    modelo.load_state_dict(state_dict)
-    modelo.eval()
-    return modelo, vocab
-
-
 def montar_vetor_jogo(
     tags_jogo: dict[str, float],
-    genres_jogo: list[str],
-    vocab: dict,
+    genres_jogo: list[str] | None,
+    vocab: dict[str, Any],
 ) -> np.ndarray:
-    vocab_tags = vocab["vocab_tags"]
-    vocab_genres = vocab["vocab_genres"]
-    peso_genero = vocab.get("peso_genero_steam", 0.35)
+    vocab_tags: list[str] = vocab.get("vocab_tags", [])
+    vocab_genres: list[str] = vocab.get("vocab_genres", [])
+    peso_genero = float(vocab.get("peso_genero_steam", 0.35))
 
     idx_tag = {t: i for i, t in enumerate(vocab_tags)}
     idx_genre = {g: len(vocab_tags) + i for i, g in enumerate(vocab_genres)}
 
-    x_vec = np.zeros(len(vocab_tags) + len(vocab_genres), dtype=np.float32)
+    x = np.zeros(len(vocab_tags) + len(vocab_genres), dtype=np.float32)
 
-    for tag_norm, w in tags_jogo.items():
-        if tag_norm in idx_tag:
-            x_vec[idx_tag[tag_norm]] = w
+    for tag, peso in (tags_jogo or {}).items():
+        t_norm = str(tag).strip().lower()
+        if t_norm in idx_tag:
+            x[idx_tag[t_norm]] = float(peso)
 
-    norma = np.linalg.norm(x_vec[: len(vocab_tags)])
-    if norma > 0:
-        x_vec[: len(vocab_tags)] /= norma
+    norma_tags = float(np.linalg.norm(x[: len(vocab_tags)]))
+    if norma_tags > 0.0:
+        x[: len(vocab_tags)] /= norma_tags
 
-    for g in genres_jogo:
-        gn = str(g).strip().lower()
-        if gn in idx_genre:
-            x_vec[idx_genre[gn]] = peso_genero
+    for g in genres_jogo or []:
+        g_norm = str(g).strip().lower()
+        if g_norm in GENEROS_STEAM_VALIDOS and g_norm in idx_genre:
+            x[idx_genre[g_norm]] = peso_genero
 
-    return x_vec
+    return x
 
 
-async def calcular_dna_perfil(steam_id_or_vanity: str, forcar_sync: bool = False) -> dict:
+async def calcular_dna_perfil(steam_id_or_vanity: str) -> dict[str, Any]:
     db.init_db()
-    steam_id, vanity = await steam_client.resolve_steam_id(steam_id_or_vanity)
+    steam_id, _ = await steam_client.resolve_steam_id(steam_id_or_vanity)
     player_cache = db.get_player(steam_id)
-
-    if forcar_sync or player_cache is None:
-        resumo = await steam_client.get_player_summary(steam_id)
-        jogos_api = await steam_client.get_owned_games(steam_id)
-        db.upsert_player(
-            steam_id=steam_id,
-            persona_name=resumo["persona_name"],
-            vanity=vanity,
-            avatar_url=resumo["avatar_url"],
-        )
-        db.save_player_library(steam_id, jogos_api)
-        persona_name = resumo["persona_name"]
-    else:
-        persona_name = player_cache["persona_name"]
+    persona_name = player_cache["persona_name"] if player_cache else steam_id
 
     jogos_db = db.get_player_games(steam_id, incluir_nao_jogados=False)
     if not jogos_db:
-        raise RuntimeError("Nenhum jogo com tempo registrado encontrado para este perfil.")
+        raise RuntimeError(f"Nenhum jogo encontrado para {steam_id}.")
 
     modelo, vocab = carregar_modelo()
     tags_csv = carregar_tags_csv()
-    generos_dna = vocab["generos_dna"]
+    generos_dna = vocab.get("generos_dna", GENEROS_DNA)
 
     vetores = []
-    pesos = []
-    jogos_detalhe = []
-
+    horas_lista = []
     for g in jogos_db:
         appid = int(g["appid"])
-        minutos = int(g["playtime_forever"])
-        horas = minutos / 60.0
-
+        horas = max(0.0, float(g.get("playtime_forever", 0)) / 60.0)
+        horas_lista.append(horas)
         tags_jogo = tags_csv.get(appid)
         if not tags_jogo and g.get("tags"):
             tags_jogo = {
                 str(k).strip().lower(): float(np.log1p(v))
                 for k, v in g["tags"].items()
-                if v > 0
+                if float(v) > 0.0
             }
-
-        x_vec = montar_vetor_jogo(tags_jogo or {}, g.get("genres") or [], vocab)
-        peso_jogo = calcular_peso_engajamento(minutos)
-
-        vetores.append(x_vec)
-        pesos.append(peso_jogo)
-        jogos_detalhe.append(
-            {
-                "appid": appid,
-                "name": g["name"],
-                "horas": round(horas, 1),
-                "peso": round(peso_jogo, 3),
-            }
-        )
+        vetores.append(montar_vetor_jogo(tags_jogo or {}, g.get("genres") or [], vocab))
 
     X = torch.tensor(np.stack(vetores))
     with torch.no_grad():
         probs = torch.softmax(modelo(X), dim=-1).numpy()
 
-    pesos_arr = np.array(pesos, dtype=np.float32)
-    dna_probs = (probs * pesos_arr[:, None]).sum(axis=0) / pesos_arr.sum()
+    pesos = np.log1p(np.array(horas_lista, dtype=np.float64))
+    soma_pesos = max(float(pesos.sum()), 1e-6)
+    perfil = (probs * pesos[:, None]).sum(axis=0) / soma_pesos
 
-    distribuicao = sorted(
-        [
+    top_indices = np.argsort(horas_lista)[::-1][:10]
+    top10 = []
+    for idx in top_indices:
+        p = probs[idx]
+        top_idx = int(np.argmax(p))
+        faixa = classificar_faixa(float(jogos_db[idx].get("playtime_forever", 0)))
+        top10.append(
             {
-                "genero": generos_dna[i],
-                "probabilidade": round(float(dna_probs[i]), 4),
-                "percentual": round(float(dna_probs[i]) * 100.0, 2),
+                "name": jogos_db[idx].get("name"),
+                "hours": round(horas_lista[idx], 1),
+                "faixa": faixa["nome"],
+                "genero": generos_dna[top_idx],
+                "prob": round(float(p[top_idx]), 4),
             }
-            for i in range(len(generos_dna))
-        ],
-        key=lambda item: item["probabilidade"],
-        reverse=True,
-    )
-
-    for idx, info in enumerate(jogos_detalhe):
-        top_idx = int(np.argmax(probs[idx]))
-        info["genero_dominante"] = generos_dna[top_idx]
-        info["prob_dominante"] = round(float(probs[idx][top_idx]), 4)
-        info["distribuicao"] = {
-            generos_dna[i]: round(float(probs[idx][i]), 4) for i in range(len(generos_dna))
-        }
+        )
 
     return {
         "steam_id": steam_id,
         "player": persona_name,
-        "total_jogos_analisados": len(jogos_db),
-        "dna": distribuicao,
-        "top_10_jogos": jogos_detalhe[:10],
+        "jogos_analisados": len(jogos_db),
+        "dna": {generos_dna[i]: round(float(perfil[i]), 4) for i in range(len(generos_dna))},
+        "top10": top10,
     }
 
 
 if __name__ == "__main__":
-    perfil = sys.argv[1] if len(sys.argv) > 1 else input("SteamID64 ou vanity: ").strip()
-    resultado = asyncio.run(calcular_dna_perfil(perfil))
-
-    print(f"\n=== DNA SteamCity: {resultado['player']} ({resultado['steam_id']}) ===")
-    print(f"Jogos analisados: {resultado['total_jogos_analisados']}\n")
-
-    for item in resultado["dna"]:
-        barra = "█" * int(item["probabilidade"] * 40)
-        print(f"{item['genero']:<24} {item['probabilidade']:.4f} ({item['percentual']:>5.2f}%)  {barra}")
-
-    print("\n--- Top 10 Jogos Mais Jogados (Classificação da Rede) ---")
-    for j in resultado["top_10_jogos"]:
+    alvo = sys.argv[1] if len(sys.argv) > 1 else input("SteamID64 ou vanity: ").strip()
+    res = asyncio.run(calcular_dna_perfil(alvo))
+    print(f"\n=== DNA SteamCity: {res['player']} ({res['steam_id']}) ===")
+    for genero, val in sorted(res["dna"].items(), key=lambda kv: kv[1], reverse=True):
+        print(f"  {genero:<24} {val:.4f} ({val * 100:5.2f}%)")
+    print("\n--- Top 10 ---")
+    for item in res["top10"]:
         print(
-            f"  {j['horas']:>6.1f}h (peso {j['peso']:>5.2f}) | "
-            f"{j['genero_dominante']:<22} [{j['prob_dominante']:.4f}] | {j['name']}"
+            f"  {item['hours']:7.1f}h | {item['genero']:<22} [{item['prob']:.4f}] | "
+            f"{item['name']} ({item['faixa']})"
         )

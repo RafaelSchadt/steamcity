@@ -3,88 +3,73 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SteamCity — Cidade 3D</title>
+  <title>SteamCity — Urban Blueprint 3D</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <form class="hud-top" id="search-form">
+    <span class="brand">STEAMCITY</span>
+    <input
+      id="steam-input"
+      type="text"
+      placeholder="SteamID64 ou vanity (ex: 76561198069075832)"
+      value="76561198069075832"
+    />
+    <button type="submit">Gerar Cidade</button>
+    <button type="button" class="secondary" id="refresh-btn" title="Atualizar cache da Steam">Sync</button>
+    <label class="toggle-pill" title="Adicionar variação estocástica controlada ao Blueprint">
+      <input type="checkbox" id="noise-toggle" checked />
+      Ruído
+    </label>
+    <label class="toggle-pill" title="Reservar quadras periféricas para jogos nunca jogados (0h)">
+      <input type="checkbox" id="backlog-toggle" />
+      Backlog
+    </label>
+    <select id="climate-mode" class="climate-select" title="Clima da cena">
+      <option value="auto" selected>Clima: Auto</option>
+      <option value="day">Dia</option>
+      <option value="dusk">Crepúsculo</option>
+      <option value="night">Noite</option>
+    </select>
+  </form>
+
+  <aside class="sidebar">
+    <div class="player-header">
+      <h1 id="player-name">Carregando...</h1>
+      <div class="meta-row" id="player-meta"></div>
+    </div>
+
+    <div>
+      <div class="section-title">Prédio selecionado</div>
+      <div class="inspector" id="inspector">
+        <span class="empty">Passe o mouse ou clique em um prédio na ilha.</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">DNA do Jogador (8 eixos)</div>
+      <div id="dna-bars"></div>
+    </div>
+
+    <div>
+      <div class="section-title">Urban Blueprint</div>
+      <div class="bp-grid" id="bp-cards"></div>
+    </div>
+  </aside>
+
+  <div class="tooltip" id="tooltip"></div>
+  <div class="status-msg" id="status-msg">Pronto.</div>
 
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
       }
     }
   </script>
-
-  <link rel="stylesheet" href="/static/style.css" />
-</head>
-<body>
-  <div id="canvas-container"></div>
-  <div id="drop-overlay">Solte o arquivo .txt aqui para gerar a cidade</div>
-
-  <form class="hud hud-glass" id="form-cidade">
-    <div>
-      <h1 class="titulo">SteamCity 3D</h1>
-      <p class="subtitulo">Biblioteca Steam → Cidade Procedural</p>
-    </div>
-
-    <label class="campo">
-      SteamID64, Vanity ou URL do Perfil
-      <input
-        type="text"
-        id="steam-input"
-        placeholder="Ex: 76561198... ou seu_nick"
-        autocomplete="off"
-      />
-    </label>
-
-    <label class="campo">
-      Curva das Ruas: <strong id="curva-valor">0.45</strong>
-      <input type="range" id="curva" value="0.45" min="0" max="1" step="0.05" />
-    </label>
-
-    <label class="check-campo">
-      <input type="checkbox" id="check-refresh" />
-      <span>Forçar atualização na Steam (ignorar cache)</span>
-    </label>
-
-    <div class="botoes">
-      <button type="submit" id="btn-gerar" class="btn-primario">Gerar Cidade</button>
-      <button type="button" id="btn-camera" class="btn-secundario">Vista Topo</button>
-    </div>
-
-    <div id="status-box" class="status-box">Informe um SteamID ou vanity para começar.</div>
-
-    <details class="secao-txt">
-      <summary>Modo Offline (.txt)</summary>
-      <div class="secao-txt-corpo">
-        <select id="select-arquivo"></select>
-        <label class="btn-upload">
-          + Anexar arquivo .txt
-          <input id="input-txt" type="file" accept=".txt,text/plain" hidden />
-        </label>
-      </div>
-    </details>
-
-    <div class="stats">
-      <div id="info-horas">Horas jogadas: -</div>
-      <div id="info-grade">Grade: -</div>
-      <div id="info-alocados">Construções: -</div>
-      <div class="lotes-grid" id="lotes-grid"></div>
-    </div>
-  </form>
-
-  <div id="building-tooltip" class="hud-glass">
-    <div class="tt-top">
-      <div><span id="tt-color" class="tt-dot"></span><span id="tt-tier" class="tt-tier"></span></div>
-      <span id="tt-lote" class="tt-lote"></span>
-    </div>
-    <div id="tt-title" class="tt-name"></div>
-    <div id="tt-genres" class="tt-genres"></div>
-    <div class="tt-bottom">
-      <span id="tt-arch"></span>
-      <span id="tt-time" class="tt-time"></span>
-    </div>
-  </div>
-
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>
