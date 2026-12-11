@@ -1,14 +1,18 @@
+import { buildCottageKitGeometries } from "./archetypes/cottageKit.js";
+import { buildCompoundGeometries } from "./archetypes/horizontalCompounds.js";
+import { buildResidentialGeometries } from "./archetypes/residential.js";
+import { ensureDistrictKits } from "./core/glbKitLoader.js";
 import { buildSharedBuildingGeometries, buildUrbanGeometries } from "./core/sharedGeometries.js";
 import { DISTRICT_KEYS, getDistrictModule } from "./districts/registry.js";
 import { buildLandmarkGeometries } from "./landmarks/specialLandmarks.js";
 
 let cachedBaseLib = null;
 const loadedDistrictGeos = new Set();
-let landmarksLoaded = false;
+let extrasLoaded = false;
 
 /**
- * Inicializa as primitivas base + urbanismo uma única vez e carrega sob demanda (lazy)
- * apenas as geometrias dos distritos efetivamente presentes na cidade do jogador.
+ * Inicializa primitivas base + urbanismo + arquétipos horizontais uma única vez
+ * e carrega sob demanda (lazy) apenas as geometrias dos distritos presentes na cidade.
  */
 export function getGeometryLibrary(activeDistrictKeys = null) {
   if (!cachedBaseLib) {
@@ -27,10 +31,23 @@ export function getGeometryLibrary(activeDistrictKeys = null) {
     loadedDistrictGeos.add(key);
   }
 
-  if (!landmarksLoaded) {
+  if (!extrasLoaded) {
+    buildResidentialGeometries(cachedBaseLib);
+    buildCottageKitGeometries(cachedBaseLib);
+    buildCompoundGeometries(cachedBaseLib);
     buildLandmarkGeometries(cachedBaseLib);
-    landmarksLoaded = true;
+    extrasLoaded = true;
   }
 
   return cachedBaseLib;
+}
+
+/**
+ * Garante que os kits .glb externos dos distritos ativos estejam carregados em cachedBaseLib
+ * antes da construção dos prédios.
+ */
+export async function ensureDistrictGeometryKits(activeDistrictKeys = null) {
+  const lib = getGeometryLibrary(activeDistrictKeys);
+  await ensureDistrictKits(activeDistrictKeys, lib);
+  return lib;
 }

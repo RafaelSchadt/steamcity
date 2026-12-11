@@ -2,8 +2,16 @@ import * as THREE from "three";
 
 export const GROUND_TOP_Y = 0.15;
 
-export function shapeCityHeight(rawH) {
-  const h = Math.max(1.8, Number(rawH || 2.0));
+export function shapeCityHeight(rawH, buildingClass = "tower") {
+  const minH =
+    buildingClass === "house"
+      ? 1.05
+      : buildingClass === "rowhouse"
+        ? 1.45
+        : buildingClass === "compound"
+          ? 1.85
+          : 1.8;
+  const h = Math.max(minH, Number(rawH || 2.0));
   if (h <= 10.0) return h;
   return 10.0 + Math.log1p((h - 10.0) * 0.14) * 9.0;
 }

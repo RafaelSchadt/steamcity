@@ -582,8 +582,34 @@ export function buildUrbanTerrain(data, cityMaterials, climateState, maxAnisotro
 
   const propBuckets = new Map();
 
+  // Geometrias leves próprias dos píeres e barquinhos (descartadas em dispose)
+  const localGeos = {
+    pier_deck: new THREE.BoxGeometry(0.88, 0.08, 1.02),
+    pier_piling: new THREE.CylinderGeometry(0.055, 0.065, 0.56, 6),
+    pier_bollard: new THREE.CylinderGeometry(0.045, 0.055, 0.20, 6),
+    pier_boat_hull: new THREE.BoxGeometry(0.36, 0.14, 0.74),
+    pier_boat_cabin: new THREE.BoxGeometry(0.24, 0.12, 0.28),
+  };
+  ownedGeos.push(...Object.values(localGeos));
+
+  // Mapa de ocupação de prédios (hasBuilding)
+  const hasBuilding = new Uint8Array(H * W);
+  for (const b of data.buildings || []) {
+    const bx0 = Math.max(0, Math.floor(Number(b.x) || 0));
+    const by0 = Math.max(0, Math.floor(Number(b.y) || 0));
+    const bw = Math.max(1, Math.round(Number(b.width || b.footprint || 1)));
+    const bd = Math.max(1, Math.round(Number(b.depth || b.footprint || 1)));
+    const bx1 = Math.min(W, bx0 + bw);
+    const by1 = Math.min(H, by0 + bd);
+    for (let by = by0; by < by1; by++) {
+      for (let bx = bx0; bx < bx1; bx++) {
+        hasBuilding[by * W + bx] = 1;
+      }
+    }
+  }
+
   function placeProp(geoKey, matKey, mat, wx, wy, wz, sx, sy, sz, rotY, color, castShadow = true) {
-    const geo = lib[geoKey];
+    const geo = localGeos[geoKey] || lib[geoKey];
     if (!geo) return;
     const key = `${geoKey}::${matKey}`;
     let b = propBuckets.get(key);
@@ -700,36 +726,81 @@ export function buildUrbanTerrain(data, cityMaterials, climateState, maxAnisotro
           }
         }
 
-        if (!isShore && firstWaterDir >= 0 && ((x * 3 + y * 5) % 6 === 0)) {
+        if (!isShore && firstWaterDir >= 0) {
           const d = DIRS[firstWaterDir];
-          placeProp(
-            "urban_lamp_plaza_pole",
-            "metal",
-            metalMat,
-            wx + d.dx * 0.28,
-            TOP_PROMENADE,
-            wz + d.dy * 0.28,
-            0.95,
-            0.95,
-            0.95,
-            0,
-            colPlazaIron,
-            true
-          );
-          placeProp(
-            "urban_lamp_plaza_bulb",
-            "lamp_glow",
-            lampGlowMat,
-            wx + d.dx * 0.28,
-            TOP_PROMENADE,
-            wz + d.dy * 0.28,
-            0.95,
-            0.95,
-            0.95,
-            0,
-            colLampWarm,
-            false
-          );
+          const lat1 = DIRS[(firstWaterDir + 1) % 4];
+          const lat2 = DIRS[(firstWaterDir + 3) % 4];
+          const isStraightPromenade =
+            codeAt(y + lat1.dy, x + lat1.dx) === 7 &&
+            codeAt(y + lat2.dy, x + lat2.dx) === 7 &&
+            orlaIsShore[(y + lat1.dy) * W + (x + lat1.dx)] === 0 &&
+            orlaIsShore[(y + lat2.dy) * W + (x + lat2.dx)] === 0;
+          const phase = (x * 3 + y * 5) % 6;
+
+          if (phase === 0) {
+            placeProp(
+              "urban_lamp_plaza_pole",
+              "metal",
+              metalMat,
+              wx + d.dx * 0.28,
+              TOP_PROMENADE,
+              wz + d.dy * 0.28,
+              0.95,
+              0.95,
+              0.95,
+              0,
+              colPlazaIron,
+              true
+            );
+            placeProp(
+              "urban_lamp_plaza_bulb",
+              "lamp_glow",
+              lampGlowMat,
+              wx + d.dx * 0.28,
+              TOP_PROMENADE,
+              wz + d.dy * 0.28,
+              0.95,
+              0.95,
+              0.95,
+              0,
+              colLampWarm,
+              false
+            );
+          } else if (phase === 3 && isStraightPromenade) {
+            // Banco voltado para o mar em trechos retos do calçadão
+            placeProp(
+              "urban_bench",
+              "solid",
+              solidMat,
+              wx - d.dx * 0.14,
+              TOP_PROMENADE,
+              wz - d.dy * 0.14,
+              0.92,
+              0.92,
+              0.92,
+              d.rot,
+              colBenchWood,
+              true
+            );
+          }
+        } else if (!isShore && firstWaterDir < 0) {
+          // Calçadão interno (sem encostar no parapeito): floreiras e árvores costeiras pontuais
+          const rngProm = mulberry32(hashInts(seed + 419, x, y));
+          if ((x + y) % 3 === 0 && rngProm() < clamp(0.32 + nat * 0.35, 0.25, 0.70)) {
+            if (rngProm() < 0.42 + nat * 0.25) {
+              const ts = lerp(0.70, 0.90, rngProm());
+              const coastalCol = adjustColor("#4c6f45", {
+                hueShift: (rngProm() - 0.5) * 0.04,
+                satScale: lerp(0.84, 0.54, det),
+                lightBias: (rngProm() - 0.5) * 0.06,
+              });
+              placeProp("urban_tree_oak_trunk", "solid", solidMat, wx, TOP_PROMENADE, wz, ts, ts, ts, rngProm() * Math.PI * 2, colTrunk, true);
+              placeProp("urban_tree_oak_crown", "foliage", foliageMat, wx, TOP_PROMENADE, wz, ts, ts * 0.95, ts, rngProm() * Math.PI * 2, coastalCol, true);
+            } else {
+              placeProp("urban_plaza_planter", "solid", solidMat, wx, TOP_PROMENADE, wz, 0.92, 0.92, 0.92, 0, colMonumentStone, true);
+              placeProp("urban_park_bush", "foliage", foliageMat, wx, TOP_PROMENADE + 0.12, wz, 0.78, 0.82, 0.78, rngProm() * Math.PI, colMedianHedge, true);
+            }
+          }
         } else if (isShore) {
           const rng = mulberry32(hashInts(seed + 91, x, y));
           if (rng() < 0.45) {
@@ -1096,6 +1167,170 @@ export function buildUrbanTerrain(data, cityMaterials, climateState, maxAnisotro
       }
     }
   }
+
+  // --- 6. Miolos de Quadra e Sobras de TERRENO (praças de bolso) ---
+  const courtyardBaseHex = new THREE.Color()
+    .lerpColors(new THREE.Color("#486942"), new THREE.Color("#5a6c3e"), temp)
+    .getHexString();
+  const pocketDensity = clamp(lerp(0.28, 0.70, nat), 0.24, 0.74);
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (grid[y][x] !== 1 || hasBuilding[y * W + x]) continue;
+
+      let touchesRoad = false;
+      let emptyAdj = 0;
+      for (const d of DIRS) {
+        const ny = y + d.dy;
+        const nx = x + d.dx;
+        const nc = codeAt(ny, nx);
+        if (isRoad(nc)) touchesRoad = true;
+        else if (nc === 1 && ny >= 0 && ny < H && nx >= 0 && nx < W && !hasBuilding[ny * W + nx]) {
+          emptyAdj++;
+        }
+      }
+      // Evita entupir calçadas estreitas de 1 célula entre prédio e rua
+      if (touchesRoad && emptyAdj < 2) continue;
+
+      const rng = mulberry32(hashInts(seed + 701, x, y));
+      const prob = touchesRoad ? pocketDensity * 0.55 : pocketDensity;
+      if (rng() > prob) continue;
+
+      const wx = x - half + 0.5;
+      const wz = y - half + 0.5;
+      const roll = rng();
+
+      if (roll < 0.48) {
+        const ts = lerp(0.65, 0.88, rng());
+        const jx = (rng() - 0.5) * 0.20;
+        const jz = (rng() - 0.5) * 0.20;
+        const tRot = rng() * Math.PI * 2;
+        const treeCol = adjustColor(`#${courtyardBaseHex}`, {
+          hueShift: (rng() - 0.5) * 0.04,
+          satScale: lerp(0.84, 0.52, det),
+          lightBias: (rng() - 0.5) * 0.07,
+        });
+        if (rng() < 0.30) {
+          placeProp("urban_tree_pine_trunk", "solid", solidMat, wx + jx, TOP_SIDEWALK, wz + jz, ts, ts, ts, tRot, colTrunk, true);
+          placeProp("urban_tree_pine_crown", "foliage", foliageMat, wx + jx, TOP_SIDEWALK, wz + jz, ts, ts * 0.96, ts, tRot, treeCol, true);
+        } else {
+          placeProp("urban_tree_oak_trunk", "solid", solidMat, wx + jx, TOP_SIDEWALK, wz + jz, ts, ts, ts, tRot, colTrunk, true);
+          placeProp("urban_tree_oak_crown", "foliage", foliageMat, wx + jx, TOP_SIDEWALK, wz + jz, ts, ts * 0.94, ts, tRot, treeCol, true);
+        }
+      } else if (roll < 0.78) {
+        const bushCol = adjustColor(`#${courtyardBaseHex}`, {
+          hueShift: (rng() - 0.5) * 0.04,
+          satScale: lerp(0.82, 0.50, det),
+          lightBias: -0.02 + rng() * 0.06,
+        });
+        placeProp("urban_plaza_planter", "solid", solidMat, wx, TOP_SIDEWALK, wz, 0.86, 0.86, 0.86, 0, colMonumentStone, true);
+        placeProp("urban_park_bush", "foliage", foliageMat, wx, TOP_SIDEWALK + 0.11, wz, 0.72, 0.76, 0.72, rng() * Math.PI, bushCol, true);
+      } else {
+        const bRot = Math.floor(rng() * 4) * (Math.PI / 2);
+        placeProp("urban_park_stepping", "solid", solidMat, wx, TOP_SIDEWALK, wz, 0.88, 1, 0.88, rng() * Math.PI, colStepping, false);
+        placeProp("urban_bench", "solid", solidMat, wx + 0.12, TOP_SIDEWALK, wz - 0.10, 0.90, 0.90, 0.90, bRot, colBenchWood, true);
+      }
+    }
+  }
+
+  // --- 7. Píeres / Marinas avançando sobre a água ---
+  const pierCandidates = [];
+  for (let y = 2; y < H - 2; y++) {
+    for (let x = 2; x < W - 2; x++) {
+      if (grid[y][x] !== 7 || orlaIsShore[y * W + x] === 1) continue;
+      for (let dirIdx = 0; dirIdx < 4; dirIdx++) {
+        const d = DIRS[dirIdx];
+        if (codeAt(y + d.dy, x + d.dx) !== 0) continue;
+        const lat1 = DIRS[(dirIdx + 1) % 4];
+        const lat2 = DIRS[(dirIdx + 3) % 4];
+        if (
+          codeAt(y + lat1.dy, x + lat1.dx) !== 7 ||
+          codeAt(y + lat2.dy, x + lat2.dx) !== 7 ||
+          orlaIsShore[(y + lat1.dy) * W + (x + lat1.dx)] === 1 ||
+          orlaIsShore[(y + lat2.dy) * W + (x + lat2.dx)] === 1
+        ) {
+          continue;
+        }
+        let openWater = true;
+        for (let step = 1; step <= 5; step++) {
+          const sy = y + d.dy * step;
+          const sx = x + d.dx * step;
+          if (codeAt(sy, sx) !== 0) {
+            openWater = false;
+            break;
+          }
+          if (step >= 2 && (codeAt(sy + lat1.dy, sx + lat1.dx) !== 0 || codeAt(sy + lat2.dy, sx + lat2.dx) !== 0)) {
+            openWater = false;
+            break;
+          }
+        }
+        if (openWater) {
+          pierCandidates.push({ x, y, dirIdx, key: hashInts(seed + 913, x * 31 + dirIdx, y) });
+        }
+        break;
+      }
+    }
+  }
+
+  pierCandidates.sort((a, b) => a.key - b.key);
+  const chosenPiers = [];
+  const maxPiers = clamp(Math.round(2 + (W / 60)), 2, 4);
+  for (const cand of pierCandidates) {
+    if (chosenPiers.length >= maxPiers) break;
+    const tooClose = chosenPiers.some((p) => Math.hypot(p.x - cand.x, p.y - cand.y) < 10);
+    if (!tooClose) chosenPiers.push(cand);
+  }
+
+  const colPierWood = new THREE.Color("#8b6343").lerp(new THREE.Color("#6e533c"), det * 0.5);
+  const colPierPiling = new THREE.Color("#4f3827");
+  const boatHullPalette = [
+    new THREE.Color("#e2e8f0"),
+    new THREE.Color("#cbd5e1"),
+    new THREE.Color("#b4533c"),
+    new THREE.Color("#335c81"),
+  ];
+  const colBoatCabin = new THREE.Color("#f8fafc");
+
+  chosenPiers.forEach((pier, pIdx) => {
+    const d = DIRS[pier.dirIdx];
+    const lat = DIRS[(pier.dirIdx + 1) % 4];
+    const rngP = mulberry32(hashInts(seed + 977, pier.x, pier.y + pIdx));
+    const pierLen = 3 + (pier.key % 3); // 3 a 5 células
+    const deckY = TOP_PROMENADE - 0.03;
+
+    for (let step = 1; step <= pierLen; step++) {
+      const px = pier.x + d.dx * step - half + 0.5;
+      const pz = pier.y + d.dy * step - half + 0.5;
+      placeProp("pier_deck", "solid", solidMat, px, deckY, pz, 1, 1, 1, d.rot, colPierWood, true);
+
+      // Par de estacas até abaixo da linha d'água
+      for (const side of [-0.36, 0.36]) {
+        const sx = px + lat.dx * side;
+        const sz = pz + lat.dy * side;
+        placeProp("pier_piling", "solid", solidMat, sx, deckY - 0.24, sz, 1, 1, 1, 0, colPierPiling, true);
+      }
+
+      if (step === pierLen) {
+        // Cabeços e lanterna na ponta do píer (reage ao updateClimate via lampGlowMat)
+        placeProp("pier_bollard", "metal", metalMat, px + lat.dx * 0.34, deckY + 0.12, pz + lat.dy * 0.34, 1, 1, 1, 0, colPlazaIron, true);
+        placeProp("urban_lamp_plaza_pole", "metal", metalMat, px - lat.dx * 0.30, deckY + 0.04, pz - lat.dy * 0.30, 0.88, 0.88, 0.88, 0, colPlazaIron, true);
+        placeProp("urban_lamp_plaza_bulb", "lamp_glow", lampGlowMat, px - lat.dx * 0.30, deckY + 0.04, pz - lat.dy * 0.30, 0.88, 0.88, 0.88, 0, colLampWarm, false);
+      }
+    }
+
+    // 1 a 2 barquinhos low-poly atracados ao lado do píer
+    const nBoats = rngP() < 0.55 ? 2 : 1;
+    for (let bIdx = 0; bIdx < nBoats; bIdx++) {
+      const sideSign = bIdx === 0 ? 1 : -1;
+      const boatStep = Math.min(pierLen, 2 + bIdx);
+      const bx = pier.x + d.dx * boatStep + lat.dx * (0.78 * sideSign) - half + 0.5;
+      const bz = pier.y + d.dy * boatStep + lat.dy * (0.78 * sideSign) - half + 0.5;
+      const hullCol = boatHullPalette[(pier.key + bIdx) % boatHullPalette.length];
+      const boatRot = d.rot + (rngP() - 0.5) * 0.12;
+      placeProp("pier_boat_hull", "solid", solidMat, bx, -0.09, bz, 1, 1, 1, boatRot, hullCol, true);
+      placeProp("pier_boat_cabin", "solid", solidMat, bx - d.dx * 0.08, -0.01, bz - d.dy * 0.08, 1, 1, 1, boatRot, colBoatCabin, true);
+    }
+  });
 
   // --- Montagem final dos InstancedMeshes de props urbanos ---
   for (const bucket of propBuckets.values()) {

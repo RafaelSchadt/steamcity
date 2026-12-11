@@ -4,6 +4,7 @@ import { DISTRICT_CONFIG } from "./js/districts.js";
 import { createCityMaterials } from "./js/textures.js";
 import { applyEnvironment, createEnvironment, fitCameraToCity } from "./js/environment.js";
 import { buildDistrictBuildings } from "./js/buildingBuilder.js";
+import { ensureDistrictGeometryKits } from "./js/geometries.js";
 import { buildUrbanTerrain } from "./js/terrainBuilder.js";
 
 const wrap = document.getElementById("canvas-wrap");
@@ -82,9 +83,10 @@ function clearCity() {
   buildingMeta = [];
   selectionRing.visible = false;
   tooltip.style.display = "none";
+  inspector.innerHTML = '<span class="empty">Passe o mouse ou clique em um prédio na ilha.</span>';
 }
 
-function buildCity(data) {
+async function buildCity(data) {
   clearCity();
   currentData = data;
 
@@ -97,6 +99,8 @@ function buildCity(data) {
     ...new Set((data.buildings || []).map((b) => b.district || "simulacao")),
   ];
   if (!activeDistricts.includes("simulacao")) activeDistricts.push("simulacao");
+
+  await ensureDistrictGeometryKits(activeDistricts);
 
   const climateState = applyEnvironment(scene, renderer, env, bp, radius, climateSelect.value);
 
@@ -115,6 +119,9 @@ function buildCity(data) {
 
 function renderSidebar(data) {
   document.getElementById("player-name").textContent = data.player || data.steam_id;
+  const scaleChip = data.city_scale_label
+    ? `<span class="chip morph">${data.city_scale_label}</span>`
+    : "";
   const morphChip = data.morphology_label
     ? `<span class="chip morph">${data.morphology_label}</span>`
     : "";
@@ -123,8 +130,9 @@ function renderSidebar(data) {
       ? `<span class="chip">Backlog: ${data.backlog_count}</span>`
       : "";
   document.getElementById("player-meta").innerHTML = `
+    ${scaleChip}
     ${morphChip}
-    <span class="chip">Prédios: ${data.buildings_count ?? 0}</span>
+    <span class="chip">Construções: ${data.buildings_count ?? 0}</span>
     ${backlogChip}
     <span class="chip">Grid: ${data.grid_size ?? "-"}</span>
     <span class="chip">ID: ${data.steam_id}</span>
@@ -201,6 +209,8 @@ function selectBuilding(b) {
       ? '<span class="badge landmark">Marco Urbano</span>'
       : "";
 
+  const lotLabel = `${b.frontCells || b.width || b.footprint}×${b.depthCells || b.depth || b.footprint}`;
+
   inspector.innerHTML = `
     <strong>${b.name}</strong>
     <div class="badge-row">
@@ -209,7 +219,7 @@ function selectBuilding(b) {
     </div>
     Distrito: <strong>${b.district_label || b.district}</strong> (${((b.district_confidence || 0) * 100).toFixed(0)}%)<br />
     Tempo jogado: <strong>${Number(b.hours || 0).toFixed(1)}h</strong><br />
-    Lote: <strong>${b.footprint}×${b.footprint}</strong> · Altura: <strong>${Number(b.height || 0).toFixed(1)}</strong><br />
+    Lote: <strong>${lotLabel}</strong> · Altura: <strong>${Number(b.height || 0).toFixed(1)}</strong><br />
     Paleta shift: <strong>${Number(b.paleta_shift || 0).toFixed(2)}</strong>
   `;
 }
@@ -233,7 +243,7 @@ async function loadCity(steamIdOrVanity, refresh = false) {
       throw new Error(payload.detail || `Erro HTTP ${res.status}`);
     }
     renderSidebar(payload);
-    buildCity(payload);
+    await buildCity(payload);
     setStatus(`Cidade de ${payload.player} gerada (${payload.buildings_count} prédios).`);
   } catch (err) {
     setStatus(`Falha: ${err.message}`);
@@ -276,10 +286,11 @@ function updateHoverTooltip() {
     tooltip.style.left = `${Math.min(lastPointerClientX + 14, maxX)}px`;
     tooltip.style.top = `${Math.min(lastPointerClientY + 14, maxY)}px`;
     const badgeHtml = b.specialBadge ? ` · <strong>${b.specialBadge}</strong>` : "";
+    const lotLabel = `${b.frontCells || b.width || b.footprint}×${b.depthCells || b.depth || b.footprint}`;
     tooltip.innerHTML = `
       <strong>${b.name}</strong>${badgeHtml}<br />
       ${b.district_label || b.district} · ${b.archetypeName}<br />
-      ${Number(b.hours || 0).toFixed(1)}h · Lote ${b.footprint}×${b.footprint}
+      ${Number(b.hours || 0).toFixed(1)}h · Lote ${lotLabel}
     `;
   } else {
     tooltip.style.display = "none";

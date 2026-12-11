@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { box, cyl, ico, mergeParts } from "../core/primitives.js";
-import { GROUND_TOP_Y, makeLocalPlacer } from "../core/instancing.js";
 
 /**
  * Geometrias exclusivas para Marcos Especiais (Jogo #1 da Conta, Franquias Lendárias, Maravilhas)
@@ -85,67 +84,14 @@ export function createLandmarkResolver(buildings) {
    * Retorna metadados extras (`specialBadge`, `extraHeight`).
    */
   function decorateLandmarkIfApplicable(ctx) {
-    const { idx, fp, renderedH, wx, wz, lotW, rotY, pal, cityMaterials, placePart } = ctx;
+    const { idx, renderedH } = ctx;
     if (idx !== topIdx || topHours <= 0) {
       return null;
     }
 
-    const placeLocal = makeLocalPlacer(placePart, wx, wz, rotY);
-    const metalMat = cityMaterials.metalMat || cityMaterials.solidMat;
-    const glowMat = cityMaterials.accentGlowMat;
-    const gold = new THREE.Color("#f5c451");
-
-    // 1. Plinto de honra nos 4 cantos do lote do Jogo #1 da conta
-    const plinthH = 0.42 + fp * 0.08;
-    placeLocal(
-      "lm_honor_plinth",
-      "metal",
-      metalMat,
-      0,
-      GROUND_TOP_Y + plinthH / 2,
-      0,
-      lotW * 1.03,
-      plinthH,
-      lotW * 1.03,
-      0,
-      gold
-    );
-
-    // 2. Coroa Soberana & Cristal Apex pairando no topo do prédio #1 da cidade
-    const crownSpan = Math.max(1.15, lotW * 0.44);
-    const crownH = Math.max(1.1, crownSpan * 0.62);
-    const crownCenterY = GROUND_TOP_Y + renderedH + crownH * 0.62;
-
-    placeLocal(
-      "lm_apex_crown",
-      "metal",
-      metalMat,
-      0,
-      crownCenterY,
-      0,
-      crownSpan,
-      crownH,
-      crownSpan,
-      0,
-      gold
-    );
-    placeLocal(
-      "lm_apex_beacon",
-      "glow",
-      glowMat,
-      0,
-      crownCenterY + crownH * 0.16,
-      0,
-      crownSpan * 0.56,
-      crownH * 1.05,
-      crownSpan * 0.56,
-      0.4,
-      pal.accentColor || gold
-    );
-
     return {
       specialBadge: "★ Marco #1 da Conta",
-      totalHeight: renderedH + crownH * 1.25,
+      totalHeight: renderedH,
     };
   }
 

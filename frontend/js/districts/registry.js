@@ -1,7 +1,14 @@
 import { ACTION_MODULE } from "./acao.js";
+import { AVENTURA_MODULE } from "./aventura.js";
 import { RPG_MODULE } from "./rpg.js";
+import { SIMULACAO_MODULE } from "./simulacao.js";
 import { TERROR_MODULE } from "./terror.js";
-import { buildGenericDistrictBuilding, GENERIC_DISTRICT_CONFIGS } from "./genericDistricts.js";
+import { generateIndieHouseFacade, INDIE_HOUSE_STYLE } from "./indie.js";
+import {
+  buildEsportesGeometries,
+  buildGenericDistrictBuilding,
+  GENERIC_DISTRICT_CONFIGS,
+} from "./genericDistricts.js";
 
 export const DISTRICT_KEYS = [
   "acao",
@@ -16,7 +23,7 @@ export const DISTRICT_KEYS = [
 
 // Registro central: para converter qualquer um dos 5 distritos restantes em S-tier,
 // basta criar js/districts/<nome>.js e adicioná-lo a BESPOKE_MODULES!
-const BESPOKE_MODULES = [ACTION_MODULE, RPG_MODULE, TERROR_MODULE];
+const BESPOKE_MODULES = [ACTION_MODULE, AVENTURA_MODULE, SIMULACAO_MODULE, RPG_MODULE, TERROR_MODULE];
 
 export const DISTRICT_MODULES = {};
 
@@ -30,7 +37,9 @@ for (const [key, cfg] of Object.entries(GENERIC_DISTRICT_CONFIGS)) {
       key,
       config: cfg,
       generateFacade: null,
-      buildGeometries: null,
+      generateHouseFacade: key === "indie_casual" ? generateIndieHouseFacade : null,
+      houseStyle: key === "indie_casual" ? INDIE_HOUSE_STYLE : null,
+      buildGeometries: key === "esportes_corrida" ? buildEsportesGeometries : null,
       buildBuilding: buildGenericDistrictBuilding,
     };
   }

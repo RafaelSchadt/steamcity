@@ -1,4 +1,5 @@
-import { GROUND_TOP_Y, shapeCityHeight } from "../core/instancing.js";
+import * as THREE from "three";
+import { GROUND_TOP_Y, makeLocalPlacer, shapeCityHeight } from "../core/instancing.js";
 import { clamp, lerp } from "../utils.js";
 
 export const GENERIC_DISTRICT_CONFIGS = {
@@ -113,7 +114,191 @@ export const GENERIC_DISTRICT_CONFIGS = {
   },
 };
 
+function buildSquircleShellGeometry(
+  profilePts,
+  nExp = 2.8,
+  segU = 64,
+  diamondRows = 0,
+  diamondCols = 24,
+  puffAmp = 0.0
+) {
+  const segV = profilePts.length - 1;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  const squircle = (ang) => {
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    const p = 2 / nExp;
+    return [
+      Math.sign(c) * Math.pow(Math.abs(c), p),
+      Math.sign(s) * Math.pow(Math.abs(s), p),
+    ];
+  };
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const pt = profilePts[iv];
+    const vFrac = iv / segV;
+
+    // Relevo de almofadas ETFE em losango apenas na face externa visível
+    const isOuterZone = diamondRows > 0 && pt.outer;
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const uFrac = iu / segU;
+      const ang = uFrac * Math.PI * 2;
+      const [cx, cz] = squircle(ang);
+
+      let r = pt.r;
+      if (isOuterZone && puffAmp > 0) {
+        const vGrid = pt.vCoord * diamondRows;
+        const row = Math.floor(vGrid);
+        const dv = (vGrid - row) - 0.5;
+        const uGrid = uFrac * diamondCols + (row % 2 === 1 ? 0.5 : 0);
+        const du = (uGrid - Math.floor(uGrid)) - 0.5;
+        const dDiamond = Math.min(1.0, (Math.abs(du) + Math.abs(dv)) * 2.0);
+        const puff = Math.max(0, 1.0 - dDiamond * dDiamond);
+        r += puffAmp * puff;
+      }
+
+      positions.push(cx * r, pt.y, cz * r);
+      uvs.push(uFrac, vFrac);
+    }
+  }
+
+  const stride = segU + 1;
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * stride + iu;
+      const b = a + 1;
+      const c = (iv + 1) * stride + iu;
+      const d = c + 1;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  const nonIndexed = geo.toNonIndexed();
+  geo.dispose();
+  nonIndexed.computeVertexNormals();
+  return nonIndexed;
+}
+
+export function buildEsportesGeometries(lib) {
+  if (lib.esp_stadium_podium) return;
+
+  // 1. Esplanada baixa em planta squircle suave (y ∈ [-0.5, +0.5])
+  const podiumPts = [
+    { r: 0.0, y: -0.5 },
+    { r: 0.515, y: -0.5 },
+    { r: 0.505, y: 0.15 },
+    { r: 0.488, y: 0.5 },
+    { r: 0.0, y: 0.5 },
+  ];
+  lib.esp_stadium_podium = buildSquircleShellGeometry(podiumPts, 2.8, 48);
+
+  // 2. Casco único contínuo estilo Allianz Arena (toroidal fechado até o óculo, com almofadas ETFE)
+  const shellPts = [
+    { r: 0.405, y: -0.5, outer: false, vCoord: 0 },
+    { r: 0.435, y: -0.5, outer: true, vCoord: 0.0 },
+    { r: 0.468, y: -0.34, outer: true, vCoord: 0.16 },
+    { r: 0.492, y: -0.14, outer: true, vCoord: 0.34 },
+    { r: 0.500, y: 0.06, outer: true, vCoord: 0.52 },
+    { r: 0.486, y: 0.26, outer: true, vCoord: 0.70 },
+    { r: 0.448, y: 0.42, outer: true, vCoord: 0.86 },
+    { r: 0.382, y: 0.49, outer: true, vCoord: 0.96 },
+    { r: 0.295, y: 0.50, outer: false, vCoord: 1.0 },
+    { r: 0.295, y: 0.41, outer: false, vCoord: 1.0 },
+    { r: 0.385, y: 0.33, outer: false, vCoord: 0.0 },
+    { r: 0.405, y: -0.5, outer: false, vCoord: 0.0 },
+  ];
+  lib.esp_allianz_shell = buildSquircleShellGeometry(shellPts, 2.8, 64, 5, 28, 0.015);
+
+  // 3. Faixa emissiva fina e contínua acompanhando a curvatura da casca
+  const glowBandPts = [
+    { r: 0.494, y: -0.5 },
+    { r: 0.503, y: 0.0 },
+    { r: 0.496, y: 0.5 },
+    { r: 0.486, y: 0.5 },
+    { r: 0.486, y: -0.5 },
+    { r: 0.494, y: -0.5 },
+  ];
+  lib.esp_allianz_glow_band = buildSquircleShellGeometry(glowBandPts, 2.8, 56);
+
+  // 4. Arquibancadas internas em 4 degraus (raios 0.235..0.380, sem sobrepor a casca)
+  const tierPts = [
+    { r: 0.235, y: -0.5 },
+    { r: 0.235, y: -0.32 },
+    { r: 0.272, y: -0.32 },
+    { r: 0.272, y: -0.06 },
+    { r: 0.308, y: -0.06 },
+    { r: 0.308, y: 0.22 },
+    { r: 0.344, y: 0.22 },
+    { r: 0.344, y: 0.48 },
+    { r: 0.380, y: 0.48 },
+    { r: 0.380, y: -0.5 },
+    { r: 0.235, y: -0.5 },
+  ];
+  lib.esp_stadium_tiers = buildSquircleShellGeometry(tierPts, 2.8, 48);
+}
+
+export function buildEsportesLandmarkStadium(ctx) {
+  const { wx, wz, lotW, lotD, rotY, idx, cityMaterials, placePart } = ctx;
+  const effD = lotD || lotW;
+  const placeLocal = makeLocalPlacer(placePart, wx, wz, rotY);
+
+  const solidMat = cityMaterials.solidMat;
+  const metalMat = cityMaterials.metalMat || solidMat;
+  const foliageMat = cityMaterials.foliageMat || solidMat;
+  const glowMat = cityMaterials.accentGlowMat;
+
+  // Paleta limpa estilo Allianz Arena
+  const esplanadeConcrete = new THREE.Color("#cbd5e1");
+  const pearlShell = new THREE.Color("#f4f7fb");
+  const tierSlate = new THREE.Color("#475569");
+  const turfGreen = new THREE.Color("#2d8a4e");
+  const lineWhite = new THREE.Color("#f8fafc");
+  const facadeGlow = new THREE.Color("#ec4899");
+
+  const minSpan = Math.min(lotW, effD);
+
+  // 1. Esplanada baixa em concreto claro (0.22–0.34)
+  const podiumH = clamp(0.22 + minSpan * 0.018, 0.22, 0.34);
+  placeLocal("esp_stadium_podium", "solid", solidMat, 0, GROUND_TOP_Y + podiumH / 2, 0, lotW, podiumH, effD, 0, esplanadeConcrete, idx);
+  const deckY = GROUND_TOP_Y + podiumH;
+
+  // 2. Proporção baixa de estádio real: altura total entre 0.26*minSpan e 0.34*minSpan
+  const totalTargetH = clamp(minSpan * 0.30, 1.55, 2.45);
+  const shellH = Math.max(1.25, totalTargetH - podiumH);
+
+  // 3. Gramado central + linhas brancas simples (alturas separadas, zero z-fighting)
+  const fieldH = 0.08;
+  placeLocal("box", "foliage", foliageMat, 0, deckY + fieldH / 2, 0, lotW * 0.44, fieldH, effD * 0.44, 0, turfGreen);
+  placeLocal("box", "solid", solidMat, 0, deckY + fieldH + 0.015, 0, lotW * 0.38, 0.02, 0.05, 0, lineWhite);
+  placeLocal("box", "solid", solidMat, 0, deckY + fieldH + 0.015, 0, 0.05, 0.02, effD * 0.38, 0, lineWhite);
+
+  // 4. Arquibancadas em degraus (raios internos estritamente menores que o casco)
+  const tiersH = shellH * 0.72;
+  placeLocal("esp_stadium_tiers", "solid", solidMat, 0, deckY + 0.03 + tiersH / 2, 0, lotW * 0.94, tiersH, effD * 0.94, 0, tierSlate, idx);
+
+  // 5. Casco único squircle com almofadas ETFE facetadas em branco-pérola
+  placeLocal("esp_allianz_shell", "metal", metalMat, 0, deckY + shellH / 2, 0, lotW * 0.96, shellH, effD * 0.96, 0, pearlShell, idx);
+
+  // 6. Faixa emissiva fina e suave acompanhando a curvatura da casca
+  const glowH = clamp(shellH * 0.14, 0.14, 0.26);
+  placeLocal("esp_allianz_glow_band", "glow", glowMat, 0, deckY + shellH * 0.52, 0, lotW * 0.962, glowH, effD * 0.962, 0, facadeGlow);
+
+  return podiumH + shellH;
+}
+
 export function buildGenericDistrictBuilding(ctx) {
+  if (ctx.district === "esportes_corrida" && ctx.isLandmark) {
+    return buildEsportesLandmarkStadium(ctx);
+  }
   const {
     district,
     fp,
