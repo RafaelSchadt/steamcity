@@ -9,6 +9,9 @@ from .config import (
     CODIGO_BACKLOG,
     CityScale,
     FAIXAS_TEMPO,
+    FOOTPRINT_TIERS,
+    FOOTPRINT_TIERS_BY_ID,
+    FootprintTierConfig,
     Forma,
     GameSpec,
     Geo,
@@ -21,13 +24,19 @@ from .config import (
     PracaRect,
     RUA_LOCAL,
     TERRENO,
+    TierId,
     UrbanityParams,
     calcular_indice_urbanidade,
     classificar_faixa,
     classificar_porte_cidade,
     interpolar_parametros_urbanidade,
+    limites_pegada_tier,
+    obter_tier_por_horas,
+    obter_tier_por_minutos,
 )
+from .metrics import calcular_metricas_urbanas
 from .pipeline import gerar_cidade_com_urbanista
+from .placement import resolver_construcao
 
 __all__ = [
     "AGUA",
@@ -38,6 +47,9 @@ __all__ = [
     "CODIGO_BACKLOG",
     "CityScale",
     "FAIXAS_TEMPO",
+    "FOOTPRINT_TIERS",
+    "FOOTPRINT_TIERS_BY_ID",
+    "FootprintTierConfig",
     "Forma",
     "GameSpec",
     "Geo",
@@ -50,10 +62,16 @@ __all__ = [
     "PracaRect",
     "RUA_LOCAL",
     "TERRENO",
+    "TierId",
     "UrbanityParams",
     "calcular_indice_urbanidade",
+    "calcular_metricas_urbanas",
     "classificar_faixa",
     "classificar_porte_cidade",
     "gerar_cidade_com_urbanista",
     "interpolar_parametros_urbanidade",
+    "limites_pegada_tier",
+    "obter_tier_por_horas",
+    "obter_tier_por_minutos",
+    "resolver_construcao",
 ]

@@ -10,11 +10,14 @@ import pandas as pd
 import torch
 import torch.nn as nn
 
-import db
-import steam_client
-from train_dna_model import GENEROS_DNA, GENEROS_STEAM_VALIDOS
+_BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+from services import db, steam_client
+from ml.train_dna_model import GENEROS_DNA, GENEROS_STEAM_VALIDOS
+
+ROOT_DIR = _BACKEND_DIR.parent
 DATA_DIR = ROOT_DIR / "data"
 GAMES_TAGS_CSV = DATA_DIR / "games_tags.csv"
 MODEL_DIR = DATA_DIR / "dna_model"

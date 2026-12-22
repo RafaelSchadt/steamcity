@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 DB_PATH = ROOT_DIR / "steamcity.db"
 DATA_DIR = ROOT_DIR / "data"
 OUTPUT_CSV = DATA_DIR / "games_tags.csv"

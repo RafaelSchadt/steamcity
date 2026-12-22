@@ -6,7 +6,7 @@ from typing import Callable
 
 import numpy as np
 
-from urbanista_net import DISTRICTS, District, UrbanOutput
+from ml.urbanista_net import DISTRICTS, District, UrbanOutput
 
 from .config import Forma, Geo, Morphology, PracaRect
 from .grid_ops import contar_vizinhos_4, erodir_4, extrair_componentes

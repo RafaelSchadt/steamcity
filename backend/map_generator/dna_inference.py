@@ -31,7 +31,7 @@ def carregar_tags_csv_local() -> dict[int, dict[str, float]]:
 def inferir_probs_r8(jogos_db: list[dict[str, Any]]) -> np.ndarray:
     """Executa inferência da DnaNet retornando probabilidades softmax R^8 por jogo."""
     import torch
-    from predict_player_dna import (
+    from ml.predict_player_dna import (
         carregar_modelo as carregar_dna_net,
         carregar_tags_csv,
         montar_vetor_jogo,

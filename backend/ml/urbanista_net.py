@@ -2,6 +2,7 @@ from functools import lru_cache
 import hashlib
 import json
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -12,11 +13,15 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
-import db
-from predict_player_dna import carregar_modelo as carregar_dna_net, carregar_tags_csv, montar_vetor_jogo
-from train_dna_model import GENEROS_STEAM_VALIDOS
+_BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+from services import db
+from ml.predict_player_dna import carregar_modelo as carregar_dna_net, carregar_tags_csv, montar_vetor_jogo
+from ml.train_dna_model import GENEROS_STEAM_VALIDOS
+
+ROOT_DIR = _BACKEND_DIR.parent
 DB_PATH = ROOT_DIR / "steamcity.db"
 DATA_DIR = ROOT_DIR / "data"
 GAMES_TAGS_CSV = DATA_DIR / "games_tags.csv"

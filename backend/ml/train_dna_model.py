@@ -8,7 +8,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 DB_PATH = ROOT_DIR / "steamcity.db"
 DATA_DIR = ROOT_DIR / "data"
 GAMES_TAGS_CSV = DATA_DIR / "games_tags.csv"

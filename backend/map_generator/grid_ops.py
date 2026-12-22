@@ -8,9 +8,9 @@ from .config import TERRENO
 
 
 def extrair_componentes(mask: np.ndarray) -> list[list[tuple[int, int]]]:
-    """Extrai componentes 4-conexas de células True via busca em largura (BFS)."""
-    G = mask.shape[0]
-    vis = np.zeros((G, G), dtype=bool)
+    """Extrai componentes 4-conexas de células True via busca em largura (BFS) em grids H×W."""
+    H, W = mask.shape
+    vis = np.zeros((H, W), dtype=bool)
     componentes: list[list[tuple[int, int]]] = []
 
     ys, xs = np.nonzero(mask)
@@ -24,7 +24,7 @@ def extrair_componentes(mask: np.ndarray) -> list[list[tuple[int, int]]]:
             y, x = fila.popleft()
             comp.append((y, x))
             for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
-                if 0 <= ny < G and 0 <= nx < G and mask[ny, nx] and not vis[ny, nx]:
+                if 0 <= ny < H and 0 <= nx < W and mask[ny, nx] and not vis[ny, nx]:
                     vis[ny, nx] = True
                     fila.append((ny, nx))
         componentes.append(comp)
@@ -93,9 +93,9 @@ def integral(a: np.ndarray) -> np.ndarray:
 
 def mapa_cabe_rect(livre: np.ndarray, w: int, h: int) -> np.ndarray:
     """Máscara booleana das posições (y, x) que acomodam um retângulo livre w (X) × h (Y)."""
-    G = livre.shape[0]
-    ny = G - h + 1
-    nx = G - w + 1
+    H, W = livre.shape
+    ny = H - h + 1
+    nx = W - w + 1
     if ny <= 0 or nx <= 0:
         return np.zeros((0, 0), dtype=bool)
     S = integral(livre)
@@ -116,9 +116,9 @@ def mapa_face_rua_rect(rua: np.ndarray, w: int, h: int, eixo_frente: str = "any"
       - "ew": considera apenas faces Leste/Oeste (altura h)
       - "any": considera todas as 4 faces
     """
-    G = rua.shape[0]
-    ny = G - h + 1
-    nx = G - w + 1
+    H, W = rua.shape
+    ny = H - h + 1
+    nx = W - w + 1
     if ny <= 0 or nx <= 0:
         return np.zeros((0, 0), dtype=np.int16)
     S = integral(np.pad(rua, 1))

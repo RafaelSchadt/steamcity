@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 
 STEAM_API_BASE = "https://api.steampowered.com"
 STEAMSPY_API_BASE = "https://steamspy.com/api.php"
